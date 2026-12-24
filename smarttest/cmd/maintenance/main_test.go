@@ -131,3 +131,32 @@ func TestSmart(t *testing.T) {
 		t.Fatal(started, err)
 	}
 }
+
+func TestNVMeStart(t *testing.T) {
+	for _, kind := range []string{"short", "long"} {
+		var starts []string
+		run := func(name string, args ...string) ([]byte, error) {
+			disk := args[len(args)-1]
+			if args[1] == "-t" {
+				starts = append(starts, strings.Join(args, " "))
+				return nil, nil
+			}
+			if strings.Join(args[:len(args)-1], " ") != "-j -i -c -l selftest" {
+				t.Fatal(args)
+			}
+			op := 0
+			if disk == "busy" {
+				op = 2
+			}
+			return []byte(fmt.Sprintf(`{"serial_number":%q,"device":{"protocol":"NVMe"},"nvme_optional_admin_commands":{"self_test":%t},"nvme_self_test_log":{"current_self_test_operation":{"value":%d}}}`, disk, disk != "unsupported", op)), nil
+		}
+		for _, disks := range [][]string{nil, {"busy", "unsupported", "nvme0", "nvme0"}} {
+			if err := testDisks(run, disks, kind, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !reflect.DeepEqual(starts, []string{"-j -t " + kind + " nvme0"}) {
+			t.Fatal(starts)
+		}
+	}
+}

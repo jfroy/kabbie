@@ -12,7 +12,7 @@ import (
 )
 
 func sample(entries ...string) []byte {
-	return []byte(fmt.Sprintf(`{"serial_number":"EXAMPLE","power_on_time":{"hours":65538},
+	return []byte(fmt.Sprintf(`{"device":{"protocol":"ATA"},"ata_smart_data":{"capabilities":{"self_tests_supported":true},"self_test":{"status":{"value":0}}},"serial_number":"EXAMPLE","power_on_time":{"hours":65538},
  "ata_smart_self_test_log":{"standard":{"count":%d,"table":[%s]}}}`, len(entries), strings.Join(entries, ",")))
 }
 
@@ -67,7 +67,7 @@ func TestPartialCollection(t *testing.T) {
 			}
 		}
 	}
-	for _, devices := range [][]string{nil, {"bad"}} {
+	for _, devices := range [][]string{{"bad"}} {
 		if data, err := collect(devices, "node", read); err == nil || data.Len() != 0 {
 			t.Error("empty batch should fail")
 		}

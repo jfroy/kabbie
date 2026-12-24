@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"sort"
 	"strings"
+
+	"smarttest/internal/history"
 )
 
 type pool struct {
@@ -65,19 +67,6 @@ func scrub(run command, check bool) error {
 	return errors.Join(errs...)
 }
 
-type diskInfo struct {
-	Serial string `json:"serial_number"`
-	Device struct{ Protocol string }
-	SMART  struct {
-		Test struct {
-			Status struct{ Value *uint8 }
-		} `json:"self_test"`
-		Capabilities struct {
-			Supported bool `json:"self_tests_supported"`
-		}
-	} `json:"ata_smart_data"`
-}
-
 // Health and history flags (bits 3–7) can accompany a successful command.
 func smartError(err error) error {
 	var exit *exec.ExitError
@@ -88,36 +77,28 @@ func smartError(err error) error {
 }
 
 func testDisks(run command, disks []string, kind string, check bool) error {
-	if len(disks) == 0 {
-		return errors.New("no sd devices found")
-	}
 	seen := map[string]bool{}
 	var errs []error
 	for _, disk := range disks {
-		data, err := run("smartctl", "-j", "-i", "-c", disk)
+		data, err := run("smartctl", "-j", "-i", "-c", "-l", "selftest", disk)
 		if err = smartError(err); err != nil {
 			errs = append(errs, fmt.Errorf("probe %s: %w", disk, err))
 			continue
 		}
-		var info diskInfo
-		if err := json.Unmarshal(data, &info); err != nil {
-			errs = append(errs, fmt.Errorf("decode %s: %w", disk, err))
+		info, err := history.Inspect(data)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("inspect %s: %w", disk, err))
 			continue
 		}
-		if info.Device.Protocol != "ATA" || !info.SMART.Capabilities.Supported {
-			log.Printf("skip %s: no ATA self-test support", disk)
-			continue
-		}
-		status := info.SMART.Test.Status.Value
-		if info.Serial == "" || status == nil {
-			errs = append(errs, fmt.Errorf("%s: missing serial or current self-test status", disk))
+		if !info.Supported {
+			log.Printf("skip %s: no supported ATA or NVMe self-test", disk)
 			continue
 		}
 		if seen[info.Serial] {
 			continue
 		}
 		seen[info.Serial] = true
-		if *status>>4 == 15 {
+		if info.Busy {
 			log.Printf("skip %s: self-test in progress", disk)
 			continue
 		}

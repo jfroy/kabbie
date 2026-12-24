@@ -14,6 +14,7 @@ type entry struct {
 }
 
 type report struct {
+	NVMe   *nvmeLog                `json:"nvme_self_test_log"`
 	Serial string                  `json:"serial_number"`
 	Power  struct{ Hours *uint64 } `json:"power_on_time"`
 	Tests  struct {
@@ -47,6 +48,9 @@ func parse(data []byte) (history, error) {
 	var r report
 	if err := json.Unmarshal(data, &r); err != nil {
 		return history{}, err
+	}
+	if r.NVMe != nil {
+		return parseNVMe(r)
 	}
 	log := r.Tests.Standard
 	if r.Serial == "" || r.Power.Hours == nil || log.Count == nil || *log.Count != len(log.Table) {
