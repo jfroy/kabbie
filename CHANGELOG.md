@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/jfroy/kabbie/compare/v1.1.0...v1.2.0) (2026-12-24)
+
+
+### Features
+
+* **smarttest:** discover NVMe self-tests and report per-drive support ([#29](https://github.com/jfroy/kabbie/issues/29)) ([8d272c3](https://github.com/jfroy/kabbie/commit/8d272c3cbdeb80b1e169cf8a2369ee32e3e64509))
+
 ## [1.1.0](https://github.com/jfroy/kabbie/compare/v1.0.0...v1.1.0) (2026-12-24)
 
 
