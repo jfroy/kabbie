@@ -1,4 +1,4 @@
-// Command smart-history reads ATA self-test logs without initiating tests.
+// Package history reads ATA and NVMe self-test logs without initiating tests.
 package history
 
 import (
@@ -9,15 +9,13 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"path/filepath"
-	"strings"
 	"time"
 )
 
 func readDisk(device string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	data, err := exec.CommandContext(ctx, "smartctl", "-j", "-i", "-A", "-l", "selftest", device).Output()
+	data, err := exec.CommandContext(ctx, "smartctl", "-j", "-i", "-c", "-A", "-l", "selftest", device).Output()
 	var exit *exec.ExitError
 	// Bits 3-7 are health and history flags. Retain their reports, especially failures.
 	if errors.As(err, &exit) && exit.ExitCode()&7 == 0 {
@@ -30,10 +28,24 @@ func collect(devices []string, instance string, read func(string) ([]byte, error
 	var buf bytes.Buffer
 	var errs []error
 	seen := make(map[string]bool)
+	headers := false
 	for _, device := range devices {
 		data, err := read(device)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", device, err))
+			continue
+		}
+		d, err := Inspect(data)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", device, err))
+			continue
+		}
+		if d.Serial == "" || seen[d.Serial] {
+			continue
+		}
+		if !d.Supported {
+			fmt.Fprintf(&buf, "smart_selftest_supported{instance=%q,serial_number=%q} 0\n", instance, d.Serial)
+			seen[d.Serial] = true
 			continue
 		}
 		h, err := parse(data)
@@ -41,10 +53,8 @@ func collect(devices []string, instance string, read func(string) ([]byte, error
 			errs = append(errs, fmt.Errorf("%s: %w", device, err))
 			continue
 		}
-		if seen[h.serial] {
-			continue
-		}
-		if len(seen) == 0 {
+		if !headers {
+			headers = true
 			buf.WriteString(`# HELP smart_selftest_result Latest finished attempt (0 passed, 1 interrupted, 2 failed, 3 no history).
 # TYPE smart_selftest_result gauge
 # HELP smart_selftest_age_seconds Powered-on seconds since that attempt, or -1 if none was logged.
@@ -52,11 +62,10 @@ func collect(devices []string, instance string, read func(string) ([]byte, error
 `)
 		}
 		seen[h.serial] = true
+		fmt.Fprintf(&buf, "smart_selftest_supported{instance=%q,serial_number=%q} 1\n", instance, h.serial)
 		h.writeMetrics(&buf, instance)
 	}
-	if len(devices) == 0 {
-		return &buf, errors.New("no drives found")
-	}
+
 	return &buf, errors.Join(errs...)
 }
 
@@ -75,18 +84,6 @@ func publish(url string, data *bytes.Buffer) error {
 		return fmt.Errorf("import: %s", resp.Status)
 	}
 	return nil
-}
-
-// Devices returns whole sd devices, excluding partitions.
-func Devices() ([]string, error) {
-	paths, err := filepath.Glob("/dev/sd[a-z]*")
-	var disks []string
-	for _, path := range paths {
-		if strings.Trim(filepath.Base(path)[2:], "abcdefghijklmnopqrstuvwxyz") == "" {
-			disks = append(disks, path)
-		}
-	}
-	return disks, err
 }
 
 // Report publishes the readable disks even when another disk failed.

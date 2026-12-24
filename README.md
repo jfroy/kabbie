@@ -5,13 +5,17 @@ Clusters have chores.
 
 The smarttest image includes a separate read-only command. Run
 `smart-history -instance node /dev/sda /dev/sdb` to print Prometheus samples.
-Without device arguments it reads whole /dev/sd devices. Pass `-url` with a VictoriaMetrics
+Without arguments it scans whole sd devices and NVMe controllers.
+Pass `-url` with a VictoriaMetrics
 Prometheus import URL to POST the batch. The image entrypoint still starts
 tests, so select /usr/local/bin/smart-history explicitly for collection.
 
-Each drive needs a serial, power-on hours and the standard ATA self-test log.
+Use smartmontools 7.5 or newer. The collector reports
+`smart_selftest_supported` by node and serial. Explicitly unsupported
+devices report 0 and emit no test results. Empty scans succeed.
+Supported devices need a serial, power-on hours and an ATA or NVMe test log.
 The newest finished short and extended attempts are reported independently.
-Age measures powered-on seconds using the 16-bit log lifetime. A missing
+Age uses powered-on seconds with 16-bit wrap only for ATA. A missing
 attempt reports result 3 and age -1. A disk read error omits that disk and
 returns a nonzero exit after publishing any usable reports.
 
@@ -29,11 +33,12 @@ writing state, sending metrics, or starting maintenance.
   month at 02:00 UTC it starts asynchronous scrubs of online imported pools
   with no active or paused scan. Requires JSON support in zpool status.
 - `-mode=smart -instance=NODE -url=IMPORT_URL` needs privileged access to
-  local disks and a VictoriaMetrics Prometheus import URL. It reports ATA
+  local disks and a VictoriaMetrics Prometheus import URL. It reports ATA and NVMe
   history at startup and every 15 minutes. It requests short tests on
   Saturdays at 04:00 UTC and long tests on Jan/Apr/Jul/Oct 15 at 00:00 UTC.
-  It probes whole sd devices, skips unsupported or busy drives, and tests
-  each ATA serial once. No forced tests, NVMe tests or aborts are issued.
+  It tests each supported serial once, skipping busy drives. NVMe commands
+  target controllers, never individual namespaces. No forced tests or
+  aborts are issued. Linux nodes without eligible drives need no opt-out.
 
 Mount a persistent, node-local directory at `/var/lib/kabbie` (or use
 `-state-dir`). Each mode claims its dated batch once during the scheduled
