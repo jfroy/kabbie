@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0](https://github.com/jfroy/kabbie/compare/v1.0.0...v1.1.0) (2026-12-24)
+
+
+### Features
+
+* **smarttest:** schedule node-local ZFS scrubs and ATA maintenance independently ([#27](https://github.com/jfroy/kabbie/issues/27)) ([897017f](https://github.com/jfroy/kabbie/commit/897017fc16dd9fa15ec312c524c7b1bd5d282459))
+
 ## 1.0.0 (2026-12-24)
 
 
