@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.2.1](https://github.com/jfroy/kabbie/compare/v1.2.0...v1.2.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **deps:** pin alpine docker tag to deacde4 ([3492bd7](https://github.com/jfroy/kabbie/commit/3492bd773ec609f4479261eec82303945a2c2680))
+* **deps:** update go toolchain ([eae8e19](https://github.com/jfroy/kabbie/commit/eae8e19ad59397c605295d2a8e15826f0203c6fc))
+
 ## [1.2.0](https://github.com/jfroy/kabbie/compare/v1.1.0...v1.2.0) (2026-12-24)
 
 
