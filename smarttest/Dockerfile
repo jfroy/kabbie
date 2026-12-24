@@ -1,19 +1,12 @@
-FROM golang:1.27-alpine AS builder
-ARG VERSION
-ARG TARGETOS
-ARG TARGETARCH
-ARG TARGETVARIANT=""
-ARG TARGETPLATFORM
-ENV CGO_ENABLED=0 \
-    GOOS=${TARGETOS} \
-    GOARCH=${TARGETARCH} \
-    GOARM=${TARGETVARIANT}
-RUN apk add --no-cache build-base
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS builder
 WORKDIR /app
 COPY . .
-RUN go build -a -ldflags "-s -w" -trimpath -o smarttest .
+ENV CGO_ENABLED=0
+RUN go test ./...
+ARG TARGETOS TARGETARCH
+RUN GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w" -o /out/ . ./cmd/smart-history
 
 FROM alpine:latest
 RUN apk add --no-cache smartmontools
-COPY --from=builder /app/smarttest /usr/local/bin/smarttest
+COPY --from=builder /out/ /usr/local/bin/
 ENTRYPOINT ["/usr/local/bin/smarttest"]
