@@ -1,6 +1,31 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
-    "config:recommended"
+    "config:recommended",
+    ":automergeMinor",
+    ":automergeDigest",
+    ":semanticCommits",
+    "docker:pinDigests"
+  ],
+  "automergeType": "pr",
+  "automergeStrategy": "squash",
+  "ignoreTests": false,
+  "postUpdateOptions": ["gomodTidy"],
+  "packageRules": [
+    {
+      "description": "Changes shipped in smarttest should trigger a release",
+      "matchManagers": ["gomod", "dockerfile"],
+      "semanticCommitType": "fix"
+    },
+    {
+      "description": "Update the Go module and build image together",
+      "matchDepNames": ["go", "golang"],
+      "rangeStrategy": "bump",
+      "groupName": "go toolchain"
+    },
+    {
+      "matchUpdateTypes": ["major"],
+      "automerge": false
+    }
   ]
 }
