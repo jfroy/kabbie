@@ -1,0 +1,133 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestSchedule(t *testing.T) {
+	for _, tc := range []struct{ at, smart, zfs string }{
+		{"2027-01-01T02:00:00Z", "", "scrub"},
+		{"2027-02-01T02:59:59Z", "", "scrub"},
+		{"2027-02-01T03:00:00Z", "", ""},
+		{"2027-01-15T00:00:00Z", "long", ""},
+		{"2027-04-14T20:30:00-04:00", "long", ""},
+		{"2027-07-15T00:00:00Z", "long", ""},
+		{"2027-10-15T00:00:00Z", "long", ""},
+		{"2027-02-15T00:00:00Z", "", ""},
+		{"2027-01-02T04:30:00Z", "short", ""},
+		{"2027-01-03T04:30:00Z", "", ""},
+	} {
+		at, err := time.Parse(time.RFC3339, tc.at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if due("smart", at) != tc.smart || due("zfs", at) != tc.zfs {
+			t.Errorf("bad schedule at %s", tc.at)
+		}
+	}
+}
+
+func TestClaim(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2027, 1, 1, 2, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		task string
+		at   time.Time
+		want bool
+	}{
+		{"scrub", now, true}, {"scrub", now.Add(time.Minute), false}, {"short", now, true}, {"scrub", now.AddDate(0, 1, 0), true},
+	} {
+		ok, err := claim(dir, tc.task, tc.at)
+		if err != nil || ok != tc.want {
+			t.Fatalf("%v: %v %v", tc, ok, err)
+		}
+	}
+}
+
+func TestScrub(t *testing.T) {
+	const pools = `{"pools":{
+ "a":{"state":"ONLINE"},
+ "b":{"state":"ONLINE","scan_stats":{"function":"SCRUB","state":"FINISHED"}},
+ "c":{"state":"ONLINE","scan_stats":{"function":"RESILVER","state":"SCANNING"}},
+ "d":{"state":"ONLINE","scan_stats":{"function":"SCRUB","state":"SCANNING","scrub_pause":"123"}},
+ "e":{"state":"ONLINE","scan_stats":{"state":"PAUSED"}},
+ "f":{"state":"DEGRADED"},
+ "g":{"state":"ONLINE","scan_stats":{"state":"UNKNOWN"}}
+ }}`
+	var started []string
+	run := func(name string, args ...string) ([]byte, error) {
+		if name != "chroot" || len(args) != 4 || args[0] != "/host" || args[1] != "/usr/local/sbin/zpool" {
+			t.Fatalf("unexpected %s %v", name, args)
+		}
+		if args[2] == "status" && args[3] == "-j" {
+			return []byte(pools), nil
+		}
+		if args[2] != "scrub" {
+			t.Fatalf("unexpected %v", args)
+		}
+		started = append(started, args[3])
+		if args[3] == "a" {
+			return nil, errors.New("read-only pool")
+		}
+		return nil, nil
+	}
+	if err := scrub(run, true); err != nil || len(started) != 0 {
+		t.Fatal("check started work", err, started)
+	}
+	if err := scrub(run, false); err == nil || !reflect.DeepEqual(started, []string{"a", "b"}) {
+		t.Fatal(err, started)
+	}
+	for _, bad := range []string{"{}", "invalid"} {
+		if err := scrub(func(string, ...string) ([]byte, error) { return []byte(bad), nil }, false); err == nil {
+			t.Error("accepted", bad)
+		}
+	}
+}
+
+func TestSmart(t *testing.T) {
+	disks := []string{"broken", "active", "unsupported", "unknown", "other", "first", "alias", "last"}
+	var started []string
+	run := func(name string, args ...string) ([]byte, error) {
+		disk := args[len(args)-1]
+		if name != "smartctl" {
+			t.Fatal(name)
+		}
+		if args[1] == "-t" {
+			started = append(started, strings.Join(args, " "))
+			if disk == "first" {
+				return nil, errors.New("failed to start")
+			}
+			return nil, nil
+		}
+		if strings.Join(args[:3], " ") != "-j -i -c" {
+			t.Fatal(args)
+		}
+		if disk == "broken" {
+			return nil, errors.New("device removed")
+		}
+		serial, protocol, status := disk, "ATA", "0"
+		switch disk {
+		case "active":
+			status = "249"
+		case "unknown":
+			status = "null"
+		case "alias":
+			serial = "first"
+		case "other":
+			protocol = "SCSI"
+		}
+		return []byte(fmt.Sprintf(`{"serial_number":%q,"device":{"protocol":%q},"ata_smart_data":{"self_test":{"status":{"value":%s}},"capabilities":{"self_tests_supported":%t}}}`, serial, protocol, status, disk != "unsupported")), nil
+	}
+	if err := testDisks(run, disks, "", true); err == nil || len(started) != 0 {
+		t.Fatal("check", started, err)
+	}
+	err := testDisks(run, disks, "long", false)
+	if err == nil || !strings.Contains(err.Error(), "unknown") || !strings.Contains(err.Error(), "failed to start") || !reflect.DeepEqual(started, []string{"-j -t long first", "-j -t long last"}) {
+		t.Fatal(started, err)
+	}
+}

@@ -4,7 +4,7 @@ COPY . .
 ENV CGO_ENABLED=0
 RUN go test ./...
 ARG TARGETOS TARGETARCH
-RUN GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w" -o /out/ . ./cmd/smart-history
+RUN GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w" -o /out/ . ./cmd/...
 
 FROM alpine:latest
 RUN apk add --no-cache smartmontools
