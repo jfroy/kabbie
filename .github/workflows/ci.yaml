@@ -1,0 +1,27 @@
+name: ci
+
+on:
+  workflow_call:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: smarttest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: smarttest/go.mod
+          cache: false
+      - run: go vet ./...
+      - run: go test -race ./...
+      - run: go build ./...
