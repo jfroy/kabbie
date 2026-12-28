@@ -55,7 +55,9 @@ func collect(devices []string, instance string, read func(string) ([]byte, error
 		}
 		if !headers {
 			headers = true
-			buf.WriteString(`# HELP smart_selftest_result Latest finished attempt (0 passed, 1 interrupted, 2 failed, 3 no history).
+			buf.WriteString(`# HELP smart_selftest_running Whether this test type is currently running.
+# TYPE smart_selftest_running gauge
+# HELP smart_selftest_result Latest finished attempt (0 passed, 1 interrupted, 2 failed, 3 no history).
 # TYPE smart_selftest_result gauge
 # HELP smart_selftest_age_seconds Powered-on seconds since that attempt, or -1 if none was logged.
 # TYPE smart_selftest_age_seconds gauge
@@ -63,6 +65,10 @@ func collect(devices []string, instance string, read func(string) ([]byte, error
 		}
 		seen[h.serial] = true
 		fmt.Fprintf(&buf, "smart_selftest_supported{instance=%q,serial_number=%q} 1\n", instance, h.serial)
+		// An ATA log can retain an in-progress entry after a reset.
+		if !d.Busy {
+			h.running = 0
+		}
 		h.writeMetrics(&buf, instance)
 	}
 

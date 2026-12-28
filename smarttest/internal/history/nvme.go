@@ -12,7 +12,8 @@ func parseNVMe(r report) (history, error) {
 	if r.Serial == "" || r.Power.Hours == nil || r.NVMe.Operation.Value == nil {
 		return history{}, errors.New("incomplete NVMe self-test report")
 	}
-	h := history{r.Serial, outcome{missing, -1}, outcome{missing, -1}}
+	h := newHistory(r.Serial)
+	h.running = *r.NVMe.Operation.Value
 	for _, e := range r.NVMe.Table {
 		if e.Code.Value == nil {
 			return history{}, errors.New("missing NVMe test code")

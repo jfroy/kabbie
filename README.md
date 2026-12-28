@@ -15,6 +15,10 @@ Use smartmontools 7.5 or newer. The collector reports
 devices report 0 and emit no test results. Empty scans succeed.
 Supported devices need a serial, power-on hours and an ATA or NVMe test log.
 The newest finished short and extended attempts are reported independently.
+`smart_selftest_running` reports 1 for the active test type and 0 otherwise.
+ATA requires both a busy drive and a matching newest in-progress log entry.
+NVMe uses the controller's current operation. A retry leaves the previous
+result and age visible until a new result is available.
 Age uses powered-on seconds with 16-bit wrap only for ATA. A missing
 attempt reports result 3 and age -1. A disk read error omits that disk and
 returns a nonzero exit after publishing any usable reports.
