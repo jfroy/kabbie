@@ -5,16 +5,37 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"hash/fnv"
 	"log"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"time"
 
 	"smarttest/internal/history"
 )
+
+// Space extended tests 48 hours apart between Saturday short tests.
+// Serial-based assignment survives reordering, hotplug and probe failures.
+var longDays = [...]time.Weekday{time.Sunday, time.Tuesday, time.Thursday}
+
+func longDay(serial string) time.Weekday {
+	h := fnv.New64a()
+	h.Write([]byte(serial))
+	return longDays[h.Sum64()%uint64(len(longDays))]
+}
+
+func longHour(t time.Time) bool {
+	if (t.Month()-1)%3 != 0 || t.Hour() != 0 {
+		return false
+	}
+	// The second Sunday and the following Tuesday and Thursday.
+	sunday := t.Day() - int(t.Weekday())
+	return sunday >= 8 && sunday <= 14 && slices.Contains(longDays[:], t.Weekday())
+}
 
 // Use UTC like the original CronJobs. The scheduled hour is also the
 // catch-up window for a node coming back online.
@@ -23,7 +44,7 @@ func due(mode string, now time.Time) string {
 	switch {
 	case mode == "zfs" && t.Day() == 1 && t.Hour() == 2:
 		return "scrub"
-	case mode == "smart" && t.Day() == 15 && (t.Month()-1)%3 == 0 && t.Hour() == 0:
+	case mode == "smart" && longHour(t):
 		return "long"
 	case mode == "smart" && t.Weekday() == time.Saturday && t.Hour() == 4:
 		return "short"
@@ -74,7 +95,7 @@ func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer cancel()
 	run := runner(ctx)
-	perform := func(task string) error {
+	perform := func(task string, now time.Time) error {
 		if *mode == "zfs" {
 			return scrub(run, *check)
 		}
@@ -82,10 +103,10 @@ func main() {
 		if err != nil {
 			return err
 		}
-		return testDisks(run, disks, task, *check)
+		return testDisks(run, disks, task, now.UTC().Weekday(), *check)
 	}
 	if *check {
-		if err := perform(""); err != nil {
+		if err := perform("", time.Now()); err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -108,7 +129,7 @@ func main() {
 				log.Fatalf("claim %s: %v", task, err)
 			}
 			if ok {
-				if err := perform(task); err != nil {
+				if err := perform(task, now); err != nil {
 					log.Printf("%s: %v", task, err)
 				}
 			}

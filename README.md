@@ -39,7 +39,13 @@ writing state, sending metrics, or starting maintenance.
 - `-mode=smart -instance=NODE -url=IMPORT_URL` needs privileged access to
   local disks and a VictoriaMetrics Prometheus import URL. It reports ATA and NVMe
   history at startup and every 15 minutes. It requests short tests on
-  Saturdays at 04:00 UTC and long tests on Jan/Apr/Jul/Oct 15 at 00:00 UTC.
+  Saturdays at 04:00 UTC. In January, April, July and October it starts long
+  tests at 00:00 UTC on the second Sunday and the following Tuesday and
+  Thursday. Each disk gets one of these three slots by serial number
+  (64-bit FNV-1a modulo three), independent of node and device path. Use
+  `-mode=smart -check` to see the weekday for each eligible disk.
+  The 48-hour spacing reduces overlap without imposing a concurrency limit.
+  Groups may be uneven, and a slow test can run into the next batch.
   It tests each supported serial once, skipping busy drives. NVMe commands
   target controllers, never individual namespaces. No forced tests or
   aborts are issued. Linux nodes without eligible drives need no opt-out.

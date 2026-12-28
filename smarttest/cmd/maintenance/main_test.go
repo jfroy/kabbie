@@ -14,11 +14,14 @@ func TestSchedule(t *testing.T) {
 		{"2027-01-01T02:00:00Z", "", "scrub"},
 		{"2027-02-01T02:59:59Z", "", "scrub"},
 		{"2027-02-01T03:00:00Z", "", ""},
-		{"2027-01-15T00:00:00Z", "long", ""},
-		{"2027-04-14T20:30:00-04:00", "long", ""},
-		{"2027-07-15T00:00:00Z", "long", ""},
-		{"2027-10-15T00:00:00Z", "long", ""},
-		{"2027-02-15T00:00:00Z", "", ""},
+		{"2027-01-03T00:00:00Z", "", ""},
+		{"2027-01-10T00:00:00Z", "long", ""},
+		{"2027-01-11T19:30:00-05:00", "long", ""},
+		{"2027-01-14T00:59:59Z", "long", ""},
+		{"2027-01-14T01:00:00Z", "", ""},
+		{"2027-01-15T00:00:00Z", "", ""},
+		{"2027-01-17T00:00:00Z", "", ""},
+		{"2027-02-14T00:00:00Z", "", ""},
 		{"2027-01-02T04:30:00Z", "short", ""},
 		{"2027-01-03T04:30:00Z", "", ""},
 	} {
@@ -29,6 +32,32 @@ func TestSchedule(t *testing.T) {
 		if due("smart", at) != tc.smart || due("zfs", at) != tc.zfs {
 			t.Errorf("bad schedule at %s", tc.at)
 		}
+	}
+}
+
+func TestQuarterlySpacing(t *testing.T) {
+	// Cover every weekday alignment, including leap years.
+	last := map[time.Weekday]time.Time{}
+	count := 0
+	for at := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC); at.Year() < 2055; at = at.AddDate(0, 0, 1) {
+		if due("smart", at) != "long" {
+			continue
+		}
+		day := at.Weekday()
+		if day != time.Sunday && day != time.Tuesday && day != time.Thursday || at.Day() < 8 || at.Day() > 18 || (at.Month()-1)%3 != 0 {
+			t.Fatalf("unexpected long test at %v", at)
+		}
+		if prev := last[day]; !prev.IsZero() {
+			gap := at.Sub(prev)
+			if gap != 91*24*time.Hour && gap != 98*24*time.Hour && gap != 84*24*time.Hour {
+				t.Fatalf("unexpected gap between %v and %v", prev, at)
+			}
+		}
+		last[day] = at
+		count++
+	}
+	if count != 28*4*3 {
+		t.Fatalf("got %d batches", count)
 	}
 }
 
@@ -123,12 +152,24 @@ func TestSmart(t *testing.T) {
 		}
 		return []byte(fmt.Sprintf(`{"serial_number":%q,"device":{"protocol":%q},"ata_smart_data":{"self_test":{"status":{"value":%s}},"capabilities":{"self_tests_supported":%t}}}`, serial, protocol, status, disk != "unsupported")), nil
 	}
-	if err := testDisks(run, disks, "", true); err == nil || len(started) != 0 {
+	if err := testDisks(run, disks, "", time.Sunday, true); err == nil || len(started) != 0 {
 		t.Fatal("check", started, err)
 	}
-	err := testDisks(run, disks, "long", false)
-	if err == nil || !strings.Contains(err.Error(), "unknown") || !strings.Contains(err.Error(), "failed to start") || !reflect.DeepEqual(started, []string{"-j -t long first", "-j -t long last"}) {
+	err := testDisks(run, disks, "short", time.Saturday, false)
+	if err == nil || !strings.Contains(err.Error(), "unknown") || !strings.Contains(err.Error(), "failed to start") || !reflect.DeepEqual(started, []string{"-j -t short first", "-j -t short last"}) {
 		t.Fatal(started, err)
+	}
+	for day, want := range map[time.Weekday][]string{
+		time.Sunday:   {"-j -t long first"},
+		time.Tuesday:  {"-j -t long three"},
+		time.Thursday: {"-j -t long one"},
+	} {
+		started = nil
+		// One failed probe must not move other drives to a different batch.
+		err := testDisks(run, []string{"one", "first", "broken", "alias", "three"}, "long", day, false)
+		if err == nil || !reflect.DeepEqual(started, want) {
+			t.Fatalf("%s: %v %v", day, started, err)
+		}
 	}
 }
 
@@ -151,7 +192,7 @@ func TestNVMeStart(t *testing.T) {
 			return []byte(fmt.Sprintf(`{"serial_number":%q,"device":{"protocol":"NVMe"},"nvme_optional_admin_commands":{"self_test":%t},"nvme_self_test_log":{"current_self_test_operation":{"value":%d}}}`, disk, disk != "unsupported", op)), nil
 		}
 		for _, disks := range [][]string{nil, {"busy", "unsupported", "nvme0", "nvme0"}} {
-			if err := testDisks(run, disks, kind, false); err != nil {
+			if err := testDisks(run, disks, kind, longDay("nvme0"), false); err != nil {
 				t.Fatal(err)
 			}
 		}

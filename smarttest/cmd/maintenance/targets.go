@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"sort"
 	"strings"
+	"time"
 
 	"smarttest/internal/history"
 )
@@ -76,7 +77,7 @@ func smartError(err error) error {
 	return err
 }
 
-func testDisks(run command, disks []string, kind string, check bool) error {
+func testDisks(run command, disks []string, kind string, day time.Weekday, check bool) error {
 	seen := map[string]bool{}
 	var errs []error
 	for _, disk := range disks {
@@ -98,12 +99,15 @@ func testDisks(run command, disks []string, kind string, check bool) error {
 			continue
 		}
 		seen[info.Serial] = true
+		if kind == "long" && longDay(info.Serial) != day {
+			continue
+		}
 		if info.Busy {
 			log.Printf("skip %s: self-test in progress", disk)
 			continue
 		}
 		if check {
-			log.Printf("eligible disk %s", disk)
+			log.Printf("eligible disk %s (extended test weekday: %s)", disk, longDay(info.Serial))
 			continue
 		}
 		// Never force or abort an existing test, including one started after the probe.
