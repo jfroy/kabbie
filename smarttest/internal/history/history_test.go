@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -88,5 +89,41 @@ func TestPublish(t *testing.T) {
 		if (err != nil) != (code == 503) {
 			t.Errorf("status %d: %v", code, err)
 		}
+	}
+}
+
+func TestRunningMetrics(t *testing.T) {
+	const active = `{"type":{"value":2},"status":{"value":247}}`
+	const interruptedEntry = `{"type":{"value":2},"status":{"value":32},"lifetime_hours":1}`
+	busy := func(data []byte) []byte {
+		return bytes.Replace(data, []byte(`"value":0`), []byte(`"value":247`), 1)
+	}
+	for _, tc := range []struct {
+		name                    string
+		data                    []byte
+		short, extended, result string
+	}{
+		{"ATA retry", busy(sample(active, interruptedEntry)), "0", "1", "1"},
+		{"ATA stale after reset", sample(active, interruptedEntry), "0", "0", "1"},
+		{"ATA stale older entry", busy(sample(interruptedEntry, active)), "0", "0", "1"},
+		{"NVMe short", bytes.Replace(nvme(""), []byte(`"value":0`), []byte(`"value":1`), 1), "1", "0", "3"},
+		{"NVMe extended", bytes.Replace(nvme(""), []byte(`"value":0`), []byte(`"value":2`), 1), "0", "1", "3"},
+		{"NVMe idle", nvme(""), "0", "0", "3"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			buf, err := collect([]string{"disk"}, "node", func(string) ([]byte, error) { return tc.data, nil })
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{
+				`smart_selftest_running{.*test_type="short"} ` + tc.short,
+				`smart_selftest_running{.*test_type="extended"} ` + tc.extended,
+				`smart_selftest_result{.*test_type="extended"} ` + tc.result,
+			} {
+				if !regexp.MustCompile(want).Match(buf.Bytes()) {
+					t.Fatalf("missing %s in %s", want, buf)
+				}
+			}
+		})
 	}
 }

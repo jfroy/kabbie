@@ -42,6 +42,11 @@ type outcome struct {
 type history struct {
 	serial          string
 	short, extended outcome
+	running         uint8 // Both protocols use 1 for short and 2 for extended.
+}
+
+func newHistory(serial string) history {
+	return history{serial: serial, short: outcome{missing, -1}, extended: outcome{missing, -1}}
 }
 
 func parse(data []byte) (history, error) {
@@ -56,14 +61,15 @@ func parse(data []byte) (history, error) {
 	if r.Serial == "" || r.Power.Hours == nil || log.Count == nil || *log.Count != len(log.Table) {
 		return history{}, errors.New("missing identity, power-on hours or complete ATA self-test log")
 	}
-	h := history{r.Serial, outcome{missing, -1}, outcome{missing, -1}}
+	h := newHistory(r.Serial)
 	// ATA entries are newest first. Captive tests have bit 7 set.
-	for _, e := range log.Table {
+	for i, e := range log.Table {
 		if e.Type.Value == nil {
 			return history{}, errors.New("missing self-test type")
 		}
 		var dst *outcome
-		switch *e.Type.Value & 0x7f {
+		kind := *e.Type.Value & 0x7f
+		switch kind {
 		case 1:
 			dst = &h.short
 		case 2:
@@ -80,6 +86,10 @@ func parse(data []byte) (history, error) {
 		// The high nibble is the execution status. The low nibble is progress.
 		status := *e.Status.Value >> 4
 		if status == 15 {
+			// Only the newest entry can identify the current operation.
+			if i == 0 {
+				h.running = kind
+			}
 			continue
 		}
 		if e.Lifetime == nil {
@@ -102,10 +112,15 @@ func parse(data []byte) (history, error) {
 }
 
 func (h history) writeMetrics(w io.Writer, instance string) {
-	write := func(kind string, test outcome) {
+	write := func(code uint8, kind string, test outcome) {
 		labels := fmt.Sprintf(`{instance=%q,serial_number=%q,test_type=%q}`, instance, h.serial, kind)
+		running := 0
+		if h.running == code {
+			running = 1
+		}
+		fmt.Fprintf(w, "smart_selftest_running%s %d\n", labels, running)
 		fmt.Fprintf(w, "smart_selftest_result%s %d\nsmart_selftest_age_seconds%s %d\n", labels, test.result, labels, test.ageSeconds)
 	}
-	write("short", h.short)
-	write("extended", h.extended)
+	write(1, "short", h.short)
+	write(2, "extended", h.extended)
 }
