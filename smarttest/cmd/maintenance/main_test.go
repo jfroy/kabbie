@@ -12,6 +12,9 @@ import (
 func TestSchedule(t *testing.T) {
 	for _, tc := range []struct{ at, smart, zfs string }{
 		{"2027-01-01T02:00:00Z", "", "scrub"},
+		{"2027-01-04T02:00:00-08:00", "", "scrub"},
+		{"2027-01-11T02:00:00-08:00", "", "scrub"},
+		{"2027-07-05T02:00:00-07:00", "", "scrub"},
 		{"2027-02-01T02:59:59Z", "", "scrub"},
 		{"2027-02-01T03:00:00Z", "", ""},
 		{"2027-01-03T00:00:00Z", "", ""},
@@ -81,7 +84,7 @@ func TestClaim(t *testing.T) {
 func TestScrub(t *testing.T) {
 	const pools = `{"pools":{
  "a":{"state":"ONLINE"},
- "b":{"state":"ONLINE","scan_stats":{"function":"SCRUB","state":"FINISHED"}},
+ "b":{"state":"ONLINE","scan_stats":{"function":"SCRUB","state":"FINISHED","start_time":"1798010227"}},
  "c":{"state":"ONLINE","scan_stats":{"function":"RESILVER","state":"SCANNING"}},
  "d":{"state":"ONLINE","scan_stats":{"function":"SCRUB","state":"SCANNING","scrub_pause":"123"}},
  "e":{"state":"ONLINE","scan_stats":{"state":"PAUSED"}},
@@ -93,7 +96,7 @@ func TestScrub(t *testing.T) {
 		if name != "chroot" || len(args) != 4 || args[0] != "/host" || args[1] != "/usr/local/sbin/zpool" {
 			t.Fatalf("unexpected %s %v", name, args)
 		}
-		if args[2] == "status" && args[3] == "-j" {
+		if args[2] == "status" && args[3] == "-jp" {
 			return []byte(pools), nil
 		}
 		if args[2] != "scrub" {
@@ -105,14 +108,19 @@ func TestScrub(t *testing.T) {
 		}
 		return nil, nil
 	}
-	if err := scrub(run, true); err != nil || len(started) != 0 {
+	if err := scrub(run, true, nil); err != nil || len(started) != 0 {
 		t.Fatal("check started work", err, started)
 	}
-	if err := scrub(run, false); err == nil || !reflect.DeepEqual(started, []string{"a", "b"}) {
+	if err := scrub(run, false, func(name string, last time.Time) (bool, error) {
+		if name == "b" && last.Unix() != 1798010227 {
+			t.Fatal(last)
+		}
+		return true, nil
+	}); err == nil || !reflect.DeepEqual(started, []string{"a", "b"}) {
 		t.Fatal(err, started)
 	}
 	for _, bad := range []string{"{}", "invalid"} {
-		if err := scrub(func(string, ...string) ([]byte, error) { return []byte(bad), nil }, false); err == nil {
+		if err := scrub(func(string, ...string) ([]byte, error) { return []byte(bad), nil }, false, nil); err == nil {
 			t.Error("accepted", bad)
 		}
 	}

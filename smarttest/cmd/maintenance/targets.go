@@ -7,6 +7,7 @@ import (
 	"log"
 	"os/exec"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,14 +16,17 @@ import (
 
 type pool struct {
 	State string
-	Scan  *struct{ State string } `json:"scan_stats"`
+	Scan  *struct {
+		State, Function string
+		Start           string `json:"start_time"`
+	} `json:"scan_stats"`
 }
 
-func scrub(run command, check bool) error {
+func scrub(run command, check bool, eligible func(string, time.Time) (bool, error)) error {
 	zpool := func(args ...string) ([]byte, error) {
 		return run("chroot", append([]string{"/host", "/usr/local/sbin/zpool"}, args...)...)
 	}
-	data, err := zpool("status", "-j")
+	data, err := zpool("status", "-jp")
 	if err != nil {
 		return fmt.Errorf("list imported pools: %w", err)
 	}
@@ -56,6 +60,23 @@ func scrub(run command, check bool) error {
 		}
 		if check {
 			log.Printf("eligible pool %s", name)
+			continue
+		}
+		var last time.Time
+		if p.Scan != nil && p.Scan.Function == "SCRUB" && p.Scan.State == "FINISHED" {
+			sec, err := strconv.ParseInt(p.Scan.Start, 10, 64)
+			if err != nil || sec <= 0 {
+				errs = append(errs, fmt.Errorf("invalid scrub start for %s", name))
+				continue
+			}
+			last = time.Unix(sec, 0)
+		}
+		ok, err := eligible(name, last)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", name, err))
+			continue
+		}
+		if !ok {
 			continue
 		}
 		// Starting a scrub is asynchronous. Do not block other pools for hours.
