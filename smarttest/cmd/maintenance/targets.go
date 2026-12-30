@@ -101,11 +101,11 @@ func smartError(err error) error {
 	return err
 }
 
-func testDisks(run command, disks []string, kind string, day time.Weekday, check bool) error {
+func testDisks(run command, disks []string, kind string, at time.Time, check bool) error {
 	seen := map[string]bool{}
 	var errs []error
 	for _, disk := range disks {
-		data, err := run("smartctl", "-j", "-i", "-c", "-l", "selftest", disk)
+		data, err := run("smartctl", "-j", "-i", "-c", "-A", "-l", "selftest", disk)
 		if err = smartError(err); err != nil {
 			errs = append(errs, fmt.Errorf("probe %s: %w", disk, err))
 			continue
@@ -123,15 +123,19 @@ func testDisks(run command, disks []string, kind string, day time.Weekday, check
 			continue
 		}
 		seen[info.Serial] = true
-		if kind == "long" && longDay(info.Serial) != day {
-			continue
+		if kind == "long" {
+			age := history.ExtendedAge(data)
+			if !extendedDue(at, longSlot(info.Serial), age, age >= 0) {
+				continue
+			}
 		}
 		if info.Busy {
 			log.Printf("skip %s: self-test in progress", disk)
 			continue
 		}
 		if check {
-			log.Printf("eligible disk %s (extended test weekday: %s)", disk, longDay(info.Serial))
+			_, next := nextSMART(at, info.Serial, history.ExtendedAge(data))
+			log.Printf("eligible disk %s (next extended: %s)", disk, next.Format(time.RFC3339))
 			continue
 		}
 		// Never force or abort an existing test, including one started after the probe.

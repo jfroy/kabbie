@@ -22,19 +22,33 @@ import (
 // Serial-based assignment survives reordering, hotplug and probe failures.
 var longDays = [...]time.Weekday{time.Sunday, time.Tuesday, time.Thursday}
 
-func longDay(serial string) time.Weekday {
+func longSlot(serial string) int {
 	h := fnv.New64a()
 	h.Write([]byte(serial))
-	return longDays[h.Sum64()%uint64(len(longDays))]
+	return int(h.Sum64() % 18)
 }
 
-func longHour(t time.Time) bool {
-	if (t.Month()-1)%3 != 0 || t.Hour() != 0 {
-		return false
-	}
-	// The second Sunday and the following Tuesday and Thursday.
+// Six slots per month: the second and third Sundays and the next
+// Tuesday and Thursday. The weekday remains stable across upgrades.
+func slotAt(t time.Time) int {
+	day := slices.Index(longDays[:], t.Weekday())
 	sunday := t.Day() - int(t.Weekday())
-	return sunday >= 8 && sunday <= 14 && slices.Contains(longDays[:], t.Weekday())
+	if day < 0 || sunday < 8 || sunday > 21 || t.Hour() != 0 {
+		return -1
+	}
+	return int(t.Month()-1)%3*6 + (sunday-8)/7*3 + day
+}
+
+// Preserve the old quarterly window for disks that would otherwise be
+// overdue during migration. A normal slot is never more than 98 days away.
+func extendedDue(at time.Time, slot, age int, known bool) bool {
+	candidate := slotAt(at)
+	if candidate == slot {
+		return true
+	}
+	// Never add a second start in the same month. Only bridge drives
+	// moving to month two or three, and only with recorded history.
+	return slot >= 6 && candidate == slot%3 && known && age >= 98*86400
 }
 
 // SMART runs in UTC. The caller supplies local civil time for ZFS.
@@ -43,7 +57,7 @@ func due(mode string, now time.Time) string {
 	switch {
 	case mode == "zfs" && now.Hour() == 2:
 		return "scrub"
-	case mode == "smart" && longHour(t):
+	case mode == "smart" && slotAt(t) >= 0:
 		return "long"
 	case mode == "smart" && t.Weekday() == time.Saturday && t.Hour() == 4:
 		return "short"
@@ -102,7 +116,7 @@ func main() {
 		if err != nil {
 			return err
 		}
-		return testDisks(run, disks, task, now.UTC().Weekday(), *check)
+		return testDisks(run, disks, task, now.UTC(), *check)
 	}
 	if *check {
 		if err := perform("", time.Now()); err != nil {
