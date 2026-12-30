@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.6.0](https://github.com/jfroy/kabbie/compare/v1.5.0...v1.6.0) (2026-12-30)
+
+
+### Features
+
+* coordinate extended SMART tests and scrubs using live ZFS topology ([#39](https://github.com/jfroy/kabbie/issues/39)) ([ca6d9a1](https://github.com/jfroy/kabbie/commit/ca6d9a12f41dbb8bbea234d59d77f63f3dc471ca))
+* spread per-drive extended SMART tests across the quarter ([#37](https://github.com/jfroy/kabbie/issues/37)) ([fdd1e81](https://github.com/jfroy/kabbie/commit/fdd1e819f13f33d05300f4d65f3aa0e6970edaf5))
+
 ## [1.5.0](https://github.com/jfroy/kabbie/compare/v1.4.0...v1.5.0) (2026-12-30)
 
 
