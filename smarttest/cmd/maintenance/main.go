@@ -37,12 +37,11 @@ func longHour(t time.Time) bool {
 	return sunday >= 8 && sunday <= 14 && slices.Contains(longDays[:], t.Weekday())
 }
 
-// Use UTC like the original CronJobs. The scheduled hour is also the
-// catch-up window for a node coming back online.
+// SMART runs in UTC. The caller supplies local civil time for ZFS.
 func due(mode string, now time.Time) string {
 	t := now.UTC()
 	switch {
-	case mode == "zfs" && t.Day() == 1 && t.Hour() == 2:
+	case mode == "zfs" && now.Hour() == 2:
 		return "scrub"
 	case mode == "smart" && longHour(t):
 		return "long"
@@ -97,7 +96,7 @@ func main() {
 	run := runner(ctx)
 	perform := func(task string, now time.Time) error {
 		if *mode == "zfs" {
-			return scrub(run, *check)
+			return scrub(run, *check, scrubPlanner(ctx, now, *dir))
 		}
 		disks, err := history.Devices()
 		if err != nil {
@@ -117,13 +116,32 @@ func main() {
 	if err := os.MkdirAll(*dir, 0700); err != nil {
 		log.Fatal(err)
 	}
-	log.Printf("running %s maintenance in UTC", *mode)
+	loc := time.UTC
+	if *mode == "zfs" {
+		var err error
+		loc, err = time.LoadLocation("America/Los_Angeles")
+		if err != nil {
+			log.Fatal(err)
+		}
+	}
+	log.Printf("running %s maintenance in %s", *mode, loc)
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
-	var nextReport time.Time
+	var nextReport, nextCheck time.Time
 	for ctx.Err() == nil {
-		now := time.Now()
-		if task := due(*mode, now); task != "" {
+		now := time.Now().In(loc)
+		task := due(*mode, now)
+		if task == "scrub" {
+			// Re-evaluate the two-month deadline daily. Failed feed reads
+			// are retried within the hour, without consuming a claim.
+			if !now.Before(nextCheck) {
+				nextCheck = now.Add(time.Hour)
+				if err := perform(task, now); err != nil {
+					log.Printf("scrub: %v", err)
+					nextCheck = now.Add(5 * time.Minute)
+				}
+			}
+		} else if task != "" {
 			ok, err := claim(*dir, task, now)
 			if err != nil {
 				log.Fatalf("claim %s: %v", task, err)
