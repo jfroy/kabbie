@@ -100,15 +100,15 @@ func blocked(cal *ical.Calendar, day time.Time, school bool) (bool, error) {
 type calendars struct{ holiday, school *ical.Calendar }
 
 func loadCalendars(ctx context.Context) (calendars, error) {
-	url, err := os.ReadFile("/etc/maintenance/school_calendar_url")
-	if err != nil {
+	url := os.Getenv("SCHOOL_CALENDAR_URL")
+	if strings.TrimSpace(url) == "" {
 		return calendars{}, errors.New("school calendar secret unavailable")
 	}
 	holiday, err := fetchCalendar(ctx, os.Getenv("HOLIDAY_CALENDAR_URL"))
 	if err != nil {
 		return calendars{}, fmt.Errorf("holiday calendar: %w", err)
 	}
-	school, err := fetchCalendar(ctx, string(url))
+	school, err := fetchCalendar(ctx, url)
 	if err != nil {
 		return calendars{}, fmt.Errorf("school calendar: %w", err)
 	}

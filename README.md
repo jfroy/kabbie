@@ -59,7 +59,7 @@ The agent never imports pools, clears errors or resumes paused scrubs.
 ### ZFS calendar policy
 
 Set `HOLIDAY_CALENDAR_URL` to a public US holiday iCalendar subscription
-and mount the private school subscription URL at `/etc/maintenance/school_calendar_url`.
+and `SCHOOL_CALENDAR_URL` to the private school subscription URL.
 Both feeds must use direct HTTPS URLs. The scheduler checks today and
 tomorrow for holidays or school events with titles such as No School,
 School Closed, Winter Break, Recess or Vacation. A missing or unreadable
