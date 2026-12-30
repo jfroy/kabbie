@@ -185,7 +185,7 @@ func shouldScrub(day, last time.Time, busy func(time.Time) (bool, error)) (bool,
 	return busy(next)
 }
 
-func scrubPlanner(ctx context.Context, now time.Time, dir string) func(string, time.Time) (bool, error) {
+func scrubPlanner(ctx context.Context, now time.Time, dir string, run command, aware bool) func(string, time.Time) (bool, error) {
 	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	load := sync.OnceValues(func() (calendars, error) { return loadCalendars(ctx) })
 	return func(pool string, last time.Time) (bool, error) {
@@ -211,6 +211,11 @@ func scrubPlanner(ctx context.Context, now time.Time, dir string) func(string, t
 		}
 		if ctx.Err() != nil {
 			return false, ctx.Err()
+		}
+		if aware {
+			if err := checkMembers(run, pool); err != nil {
+				return false, err
+			}
 		}
 		return claim(dir, "scrub-"+pool, now)
 	}

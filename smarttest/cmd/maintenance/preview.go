@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
 	"time"
 
 	"smarttest/internal/history"
@@ -36,9 +37,15 @@ func (l scheduleLog) changed(key, msg string) {
 	}
 }
 
-func (l scheduleLog) smart(now time.Time, instance string) history.Schedule {
+func (l scheduleLog) smart(now time.Time, instance, dir string) history.Schedule {
 	return func(buf *bytes.Buffer, serial string, age int) {
 		short, long := nextSMART(now, serial, age)
+		if _, err := os.Stat(pending(dir, serial)); err == nil {
+			long = now.UTC().Truncate(24 * time.Hour).Add(24 * time.Hour)
+			for !retryTime(long) {
+				long = long.Add(24 * time.Hour)
+			}
+		}
 		l.changed("SMART "+serial, fmt.Sprintf("next short %s, next extended %s", short.Format(time.RFC3339), long.Format(time.RFC3339)))
 		for _, slot := range []struct {
 			kind string

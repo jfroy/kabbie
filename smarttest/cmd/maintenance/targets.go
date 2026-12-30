@@ -15,6 +15,7 @@ import (
 )
 
 type pool struct {
+	Vdevs map[string]vdev
 	State string
 	Scan  *struct {
 		State, Function string
@@ -63,18 +64,9 @@ func visitPools(run command, visit func(string, time.Time) error) error {
 	var errs []error
 	for _, name := range names {
 		p := status.Pools[name]
-		if name == "" || strings.HasPrefix(name, "-") || p.State != "ONLINE" {
-			log.Printf("skip pool %q: state %q", name, p.State)
+		if name == "" || strings.HasPrefix(name, "-") || !p.idle() {
+			log.Printf("skip pool %q: state %q or scan in progress", name, p.State)
 			continue
-		}
-		// Active resilvers, paused scrubs and unknown states must never be resumed.
-		if p.Scan != nil {
-			switch p.Scan.State {
-			case "FINISHED", "CANCELED", "NONE":
-			default:
-				log.Printf("skip pool %s: scan state %q", name, p.Scan.State)
-				continue
-			}
 		}
 		var last time.Time
 		if p.Scan != nil && p.Scan.Function == "SCRUB" && p.Scan.State == "FINISHED" {
@@ -101,20 +93,40 @@ func smartError(err error) error {
 	return err
 }
 
-func testDisks(run command, disks []string, kind string, at time.Time, check bool) error {
-	seen := map[string]bool{}
+func (d dispatch) testDisks(run command, disks []string, kind string, at time.Time, check bool) error {
+	type target struct {
+		info history.Device
+		age  int
+	}
+	targets := map[string]target{}
 	var errs []error
+	if d.unavailable != nil {
+		errs = append(errs, d.unavailable)
+	}
 	for _, disk := range disks {
-		data, err := run("smartctl", "-j", "-i", "-c", "-A", "-l", "selftest", disk)
-		if err = smartError(err); err != nil {
+		info, age, err := probe(run, disk)
+		if err != nil {
 			errs = append(errs, fmt.Errorf("probe %s: %w", disk, err))
 			continue
 		}
-		info, err := history.Inspect(data)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("inspect %s: %w", disk, err))
+		targets[disk] = target{info, age}
+	}
+	// Include peers discovered after the due disk and missing or unreadable members.
+	for path, groups := range d.members {
+		t, ok := targets[path]
+		if !ok || t.info.Busy {
+			for _, g := range groups {
+				g.blocked = true
+			}
+		}
+	}
+	seen := map[string]bool{}
+	for _, disk := range disks {
+		t, ok := targets[disk]
+		if !ok {
 			continue
 		}
+		info := t.info
 		if !info.Supported {
 			log.Printf("skip %s: no supported ATA or NVMe self-test", disk)
 			continue
@@ -124,8 +136,12 @@ func testDisks(run command, disks []string, kind string, at time.Time, check boo
 		}
 		seen[info.Serial] = true
 		if kind == "long" {
-			age := history.ExtendedAge(data)
-			if !extendedDue(at, longSlot(info.Serial), age, age >= 0) {
+			due := extendedDue(at, longSlot(info.Serial), t.age, t.age >= 0)
+			ok, err := d.reserve(disk, info.Serial, due, info.Busy)
+			if err != nil {
+				errs = append(errs, err)
+			}
+			if !ok {
 				continue
 			}
 		}
@@ -134,7 +150,7 @@ func testDisks(run command, disks []string, kind string, at time.Time, check boo
 			continue
 		}
 		if check {
-			_, next := nextSMART(at, info.Serial, history.ExtendedAge(data))
+			_, next := nextSMART(at, info.Serial, t.age)
 			log.Printf("eligible disk %s (next extended: %s)", disk, next.Format(time.RFC3339))
 			continue
 		}

@@ -64,7 +64,7 @@ func TestSMARTPreview(t *testing.T) {
 			t.Fatal(following)
 		}
 		var buf bytes.Buffer
-		scheduleLog{}.smart(now, "node")(&buf, serial, -1)
+		scheduleLog{}.smart(now, "node", t.TempDir())(&buf, serial, -1)
 		if strings.Count(buf.String(), "smart_selftest_next_timestamp_seconds{") != 2 {
 			t.Fatal(buf.String())
 		}

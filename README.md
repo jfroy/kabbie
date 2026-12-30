@@ -55,6 +55,21 @@ writing state, sending metrics, or starting maintenance.
   target controllers, never individual namespaces. No forced tests or
   aborts are issued. Linux nodes without eligible drives need no opt-out.
 
+Enable `-zfs-aware` in both modes with the host root mounted read-only
+at `/host`. On nodes with `/host/dev/zfs`, SMART reads the host's
+`zpool status -jpLP` at dispatch. It maps sd partitions and NVMe namespaces
+to physical test targets and starts at most one extended test per top-level
+vdev. Active tests or unreadable peers block their group. Non-online pools
+and ongoing or paused scans block all their members. Other disks are
+independent. If topology cannot be resolved, extended starts wait.
+The scrub scheduler also checks for active member tests before claiming a
+scrub and retries within the existing 02:00 window.
+
+Deferred serials persist across restarts. The next extended timestamp
+shows the next retry at 00:00 UTC Sunday through Thursday. Friday and
+Saturday are excluded to leave room for Saturday short tests. The
+scheduler consumes the marker before attempting a start.
+
 Mount a persistent, node-local directory at `/var/lib/kabbie` (or use
 `-state-dir`). SMART claims each dated batch once. ZFS claims each pool
 before issuing a scrub command. A failed start retains its claim for the day.

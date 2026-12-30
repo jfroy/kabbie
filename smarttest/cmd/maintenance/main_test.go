@@ -165,10 +165,10 @@ func TestSmart(t *testing.T) {
 		}
 		return []byte(fmt.Sprintf(`{"serial_number":%q,"device":{"protocol":%q},"ata_smart_data":{"self_test":{"status":{"value":%s}},"capabilities":{"self_tests_supported":%t}}}`, serial, protocol, status, disk != "unsupported")), nil
 	}
-	if err := testDisks(run, disks, "", time.Time{}, true); err == nil || len(started) != 0 {
+	if err := (dispatch{}).testDisks(run, disks, "", time.Time{}, true); err == nil || len(started) != 0 {
 		t.Fatal("check", started, err)
 	}
-	err := testDisks(run, disks, "short", time.Time{}, false)
+	err := (dispatch{}).testDisks(run, disks, "short", time.Time{}, false)
 	if err == nil || !strings.Contains(err.Error(), "unknown") || !strings.Contains(err.Error(), "failed to start") || !reflect.DeepEqual(started, []string{"-j -t short first", "-j -t short last"}) {
 		t.Fatal(started, err)
 	}
@@ -179,7 +179,7 @@ func TestSmart(t *testing.T) {
 	} {
 		started = nil
 		// One failed probe must not move other drives to a different batch.
-		err := testDisks(run, []string{"one", "first", "broken", "alias", "three"}, "long", day, false)
+		err := (dispatch{}).testDisks(run, []string{"one", "first", "broken", "alias", "three"}, "long", day, false)
 		if err == nil || !reflect.DeepEqual(started, want) {
 			t.Fatalf("%s: %v %v", day, started, err)
 		}
@@ -205,7 +205,7 @@ func TestNVMeStart(t *testing.T) {
 			return []byte(fmt.Sprintf(`{"serial_number":%q,"device":{"protocol":"NVMe"},"nvme_optional_admin_commands":{"self_test":%t},"nvme_self_test_log":{"current_self_test_operation":{"value":%d}}}`, disk, disk != "unsupported", op)), nil
 		}
 		for _, disks := range [][]string{nil, {"busy", "unsupported", "nvme0", "nvme0"}} {
-			if err := testDisks(run, disks, kind, slotTime("nvme0"), false); err != nil {
+			if err := (dispatch{}).testDisks(run, disks, kind, slotTime("nvme0"), false); err != nil {
 				t.Fatal(err)
 			}
 		}
