@@ -25,6 +25,12 @@ func readDisk(device string) ([]byte, error) {
 }
 
 func collect(devices []string, instance string, read func(string) ([]byte, error)) (*bytes.Buffer, error) {
+	return collectWithSchedule(devices, instance, read, nil)
+}
+
+type Schedule func(*bytes.Buffer, string)
+
+func collectWithSchedule(devices []string, instance string, read func(string) ([]byte, error), schedule Schedule) (*bytes.Buffer, error) {
 	var buf bytes.Buffer
 	var errs []error
 	seen := make(map[string]bool)
@@ -70,12 +76,15 @@ func collect(devices []string, instance string, read func(string) ([]byte, error
 			h.running = 0
 		}
 		h.writeMetrics(&buf, instance)
+		if schedule != nil {
+			schedule(&buf, d.Serial)
+		}
 	}
 
 	return &buf, errors.Join(errs...)
 }
 
-func publish(url string, data *bytes.Buffer) error {
+func Publish(url string, data *bytes.Buffer) error {
 	if url == "" {
 		_, err := data.WriteTo(os.Stdout)
 		return err
@@ -94,6 +103,10 @@ func publish(url string, data *bytes.Buffer) error {
 
 // Report publishes the readable disks even when another disk failed.
 func Report(devices []string, instance, url string) error {
+	return ReportWithSchedule(devices, instance, url, nil)
+}
+
+func ReportWithSchedule(devices []string, instance, url string, schedule Schedule) error {
 	if len(devices) == 0 {
 		var err error
 		devices, err = Devices()
@@ -101,9 +114,9 @@ func Report(devices []string, instance, url string) error {
 			return err
 		}
 	}
-	data, err := collect(devices, instance, readDisk)
+	data, err := collectWithSchedule(devices, instance, readDisk, schedule)
 	if data.Len() > 0 {
-		err = errors.Join(err, publish(url, data))
+		err = errors.Join(err, Publish(url, data))
 	}
 	return err
 }

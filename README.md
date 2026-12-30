@@ -62,9 +62,9 @@ Set `HOLIDAY_CALENDAR_URL` to a public US holiday iCalendar subscription
 and `SCHOOL_CALENDAR_URL` to the private school subscription URL.
 Both feeds must use direct HTTPS URLs. The scheduler checks today and
 tomorrow for holidays or school events with titles such as No School,
-School Closed, Winter Break, Recess or Vacation. A missing or unreadable
+Closed, Closure, Winter Break, Recess or Vacation. A missing or unreadable
 calendar defers the decision. Fetch errors retry every five minutes during
-the scheduled hour. No calendar values are logged.
+the scheduled hour. URLs and event titles stay out of logs.
 
 Normally a scrub starts on the first Monday. A blocked Monday cancels that
 month's run if the next first Monday is clear and within two calendar months
@@ -73,3 +73,27 @@ takes the earliest available clear window, checking each day. If ZFS has
 no completed scrub history, the first clear day from the first Monday onward
 is eligible. A blackout takes precedence over the deadline. Overdue pools
 are logged. The scheduler never stops a running scrub.
+
+### Schedule previews
+
+ZFS loads both calendars at startup and hourly, retrying failed refreshes
+after 15 minutes. The preview uses the latest successful snapshot only while
+refreshes are healthy. Actual scrub decisions always fetch fresh calendars.
+Logs report calendar health, closure counts, changes to upcoming maintenance
+times and skipped first Mondays. SMART slots are in UTC and scrub times
+include the local offset. Busy drives or pools can still skip a scheduled run.
+
+Supply `-instance` and `-url` to both agents for 15-minute VictoriaMetrics
+samples. Use `last_over_time(metric[45m])` between samples.
+
+| Metric | Meaning |
+| --- | --- |
+| `smart_selftest_next_timestamp_seconds` | Next slot by node, serial and test type |
+| `zfs_scrub_next_timestamp_seconds` | Next eligible start by node and pool, zero if no clear window in 100 days |
+| `zfs_calendar_refresh_success` | One if the latest refresh validated both feeds, zero on failure |
+| `zfs_calendar_last_success_timestamp_seconds` | Last successful refresh, zero until the first success |
+| `zfs_school_closure_events` | Matching non-cancelled entries across the school feed, including past entries |
+
+Timestamps are Unix seconds. Check refresh health before using the last
+closure count or scrub forecast. Pools with active or paused scans have
+no new forecast until they become eligible.

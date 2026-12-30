@@ -23,6 +23,24 @@ type pool struct {
 }
 
 func scrub(run command, check bool, eligible func(string, time.Time) (bool, error)) error {
+	return visitPools(run, func(name string, last time.Time) error {
+		if check {
+			log.Printf("eligible pool %s", name)
+			return nil
+		}
+		ok, err := eligible(name, last)
+		if err != nil || !ok {
+			return err
+		}
+		if _, err := run("chroot", "/host", "/usr/local/sbin/zpool", "scrub", name); err != nil {
+			return fmt.Errorf("start scrub: %w", err)
+		}
+		log.Printf("started scrub on %s", name)
+		return nil
+	})
+}
+
+func visitPools(run command, visit func(string, time.Time) error) error {
 	zpool := func(args ...string) ([]byte, error) {
 		return run("chroot", append([]string{"/host", "/usr/local/sbin/zpool"}, args...)...)
 	}
@@ -58,10 +76,6 @@ func scrub(run command, check bool, eligible func(string, time.Time) (bool, erro
 				continue
 			}
 		}
-		if check {
-			log.Printf("eligible pool %s", name)
-			continue
-		}
 		var last time.Time
 		if p.Scan != nil && p.Scan.Function == "SCRUB" && p.Scan.State == "FINISHED" {
 			sec, err := strconv.ParseInt(p.Scan.Start, 10, 64)
@@ -71,19 +85,8 @@ func scrub(run command, check bool, eligible func(string, time.Time) (bool, erro
 			}
 			last = time.Unix(sec, 0)
 		}
-		ok, err := eligible(name, last)
-		if err != nil {
+		if err := visit(name, last); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", name, err))
-			continue
-		}
-		if !ok {
-			continue
-		}
-		// Starting a scrub is asynchronous. Do not block other pools for hours.
-		if _, err := zpool("scrub", name); err != nil {
-			errs = append(errs, fmt.Errorf("scrub %s: %w", name, err))
-		} else {
-			log.Printf("started scrub on %s", name)
 		}
 	}
 	return errors.Join(errs...)

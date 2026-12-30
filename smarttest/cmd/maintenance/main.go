@@ -84,8 +84,8 @@ func runner(ctx context.Context) command {
 func main() {
 	mode := flag.String("mode", "", "required: smart or zfs")
 	dir := flag.String("state-dir", "/var/lib/kabbie", "persistent local run markers")
-	instance := flag.String("instance", "", "node name for SMART history")
-	url := flag.String("url", "", "VictoriaMetrics import URL for SMART history")
+	instance := flag.String("instance", "", "node name for maintenance metrics")
+	url := flag.String("url", "", "VictoriaMetrics import URL for maintenance metrics")
 	check := flag.Bool("check", false, "inspect targets once without starting tasks, writing markers or publishing metrics")
 	flag.Parse()
 	if (*mode != "smart" && *mode != "zfs") || flag.NArg() != 0 {
@@ -128,6 +128,8 @@ func main() {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	var nextReport, nextCheck time.Time
+	logs := scheduleLog{}
+	monitor := calendarMonitor{logs: logs}
 	for ctx.Err() == nil {
 		now := time.Now().In(loc)
 		task := due(*mode, now)
@@ -152,9 +154,13 @@ func main() {
 				}
 			}
 		}
-		if *mode == "smart" && !now.Before(nextReport) && ctx.Err() == nil {
+		if !now.Before(nextReport) && ctx.Err() == nil {
 			nextReport = now.Add(15 * time.Minute)
-			if err := history.Report(nil, *instance, *url); err != nil {
+			if *mode == "zfs" {
+				if err := monitor.report(ctx, now, run, *instance, *url); err != nil {
+					log.Printf("calendar preview: %v", err)
+				}
+			} else if err := history.ReportWithSchedule(nil, *instance, *url, logs.smart(now, *instance)); err != nil {
 				log.Printf("SMART history: %v", err)
 			}
 		}

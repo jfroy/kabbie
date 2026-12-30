@@ -46,21 +46,34 @@ func fetchCalendar(ctx context.Context, raw string) (*ical.Calendar, error) {
 	return cal, nil
 }
 
-var schoolClosure = regexp.MustCompile(`(?i)\b(no[ -]+school|schools?[ -]+(closed|closure|break|holiday|vacation)|break|recess|vacation|no[ -]+classes|non[ -]?instructional[ -]+day)\b`)
+var schoolClosure = regexp.MustCompile(`(?i)\b(closed|closures?|no[ -]+school|schools?[ -]+holiday|break|recess|vacation|no[ -]+classes|non[ -]?instructional[ -]+day)\b`)
+
+func closure(e ical.Event) (bool, error) {
+	title, err := e.Props.Text(ical.PropSummary)
+	if err != nil {
+		return false, errors.New("invalid school event title")
+	}
+	return schoolClosure.MatchString(title), nil
+}
+
+func cancelled(e ical.Event) bool {
+	status := e.Props.Get("STATUS")
+	return status != nil && strings.EqualFold(status.Value, "CANCELLED")
+}
 
 func blocked(cal *ical.Calendar, day time.Time, school bool) (bool, error) {
 	until := day.AddDate(0, 0, 2)
-	covered := false
+	covered, overlap := false, false
 	for _, e := range cal.Events() {
-		if status := e.Props.Get("STATUS"); status != nil && strings.EqualFold(status.Value, "CANCELLED") {
+		if cancelled(e) {
 			continue
 		}
 		if school {
-			title, err := e.Props.Text(ical.PropSummary)
+			match, err := closure(e)
 			if err != nil {
-				return false, errors.New("invalid school event title")
+				return false, err
 			}
-			if !schoolClosure.MatchString(title) {
+			if !match {
 				continue
 			}
 		}
@@ -78,7 +91,7 @@ func blocked(cal *ical.Calendar, day time.Time, school bool) (bool, error) {
 		// Some feeds, including CalendarLabs, give all-day holidays
 		// identical start and end dates. Always block the start date.
 		if start.Before(until) && (!start.Before(day) || end.After(day)) {
-			return true, nil
+			overlap = true
 		}
 		set, err := e.RecurrenceSet(day.Location())
 		if err != nil {
@@ -87,14 +100,14 @@ func blocked(cal *ical.Calendar, day time.Time, school bool) (bool, error) {
 		if set != nil {
 			next := set.After(day.Add(-end.Sub(start)), end.Equal(start))
 			if !next.IsZero() && next.Before(until) {
-				return true, nil
+				overlap = true
 			}
 		}
 	}
 	if !school && !covered {
 		return false, errors.New("no holidays for current year")
 	}
-	return false, nil
+	return overlap, nil
 }
 
 type calendars struct{ holiday, school *ical.Calendar }
@@ -116,10 +129,22 @@ func loadCalendars(ctx context.Context) (calendars, error) {
 }
 
 func (c calendars) busy(day time.Time) (bool, error) {
-	if stop, err := blocked(c.holiday, day, false); err != nil || stop {
-		return stop, err
+	reason, err := c.reason(day)
+	return reason != "", err
+}
+
+func (c calendars) reason(day time.Time) (string, error) {
+	if stop, err := blocked(c.holiday, day, false); err != nil {
+		return "", err
+	} else if stop {
+		return "holiday", nil
 	}
-	return blocked(c.school, day, true)
+	if stop, err := blocked(c.school, day, true); err != nil {
+		return "", err
+	} else if stop {
+		return "school closure", nil
+	}
+	return "", nil
 }
 
 func firstMonday(month time.Time) time.Time {
@@ -175,7 +200,11 @@ func scrubPlanner(ctx context.Context, now time.Time, dir string) func(string, t
 			if err != nil {
 				return false, err
 			}
-			return c.busy(date)
+			reason, err := c.reason(date)
+			if reason != "" && date.Equal(day) {
+				log.Printf("skip scrub on %s for %s: %s on scheduled or following day", pool, date.Format(time.DateOnly), reason)
+			}
+			return reason != "", err
 		})
 		if err != nil || !ok {
 			return false, err
