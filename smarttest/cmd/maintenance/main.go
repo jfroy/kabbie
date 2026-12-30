@@ -100,6 +100,7 @@ func main() {
 	dir := flag.String("state-dir", "/var/lib/kabbie", "persistent local run markers")
 	instance := flag.String("instance", "", "node name for maintenance metrics")
 	url := flag.String("url", "", "VictoriaMetrics import URL for maintenance metrics")
+	aware := flag.Bool("zfs-aware", false, "coordinate extended SMART tests and scrubs via read-only /host")
 	check := flag.Bool("check", false, "inspect targets once without starting tasks, writing markers or publishing metrics")
 	flag.Parse()
 	if (*mode != "smart" && *mode != "zfs") || flag.NArg() != 0 {
@@ -107,16 +108,33 @@ func main() {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer cancel()
+	if *aware {
+		if _, err := os.Stat("/host/dev"); err != nil {
+			log.Fatal("ZFS awareness requires host root mounted at /host: ", err)
+		}
+	}
 	run := runner(ctx)
 	perform := func(task string, now time.Time) error {
 		if *mode == "zfs" {
-			return scrub(run, *check, scrubPlanner(ctx, now, *dir))
+			return scrub(run, *check, scrubPlanner(ctx, now, *dir, run, *aware))
 		}
 		disks, err := history.Devices()
 		if err != nil {
 			return err
 		}
-		return testDisks(run, disks, task, now.UTC(), *check)
+		var d dispatch
+		if *aware && (task == "long" || *check) {
+			d.dir = *dir
+			if _, err := os.Stat("/host/dev/zfs"); err == nil {
+				d.members, d.unavailable = discover(run)
+			} else if !errors.Is(err, os.ErrNotExist) {
+				d.unavailable = err
+			}
+			if *check {
+				log.Printf("discovered %d ZFS member devices", len(d.members))
+			}
+		}
+		return d.testDisks(run, disks, task, now.UTC(), *check)
 	}
 	if *check {
 		if err := perform("", time.Now()); err != nil {
@@ -147,6 +165,13 @@ func main() {
 	for ctx.Err() == nil {
 		now := time.Now().In(loc)
 		task := due(*mode, now)
+		if task == "" && *mode == "smart" && *aware && retryTime(now) {
+			if pendingFiles, err := filepath.Glob(filepath.Join(*dir, "pending-*")); err != nil {
+				log.Fatal(err)
+			} else if len(pendingFiles) > 0 {
+				task = "long"
+			}
+		}
 		if task == "scrub" {
 			// Re-evaluate the two-month deadline daily. Failed feed reads
 			// are retried within the hour, without consuming a claim.
@@ -174,7 +199,7 @@ func main() {
 				if err := monitor.report(ctx, now, run, *instance, *url); err != nil {
 					log.Printf("calendar preview: %v", err)
 				}
-			} else if err := history.ReportWithSchedule(nil, *instance, *url, logs.smart(now, *instance)); err != nil {
+			} else if err := history.ReportWithSchedule(nil, *instance, *url, logs.smart(now, *instance, *dir)); err != nil {
 				log.Printf("SMART history: %v", err)
 			}
 		}
