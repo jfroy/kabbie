@@ -84,7 +84,7 @@ func TestPublish(t *testing.T) {
 			}
 			w.WriteHeader(code)
 		}))
-		err := publish(srv.URL, bytes.NewBufferString("sample 1\n"))
+		err := Publish(srv.URL, bytes.NewBufferString("sample 1\n"))
 		srv.Close()
 		if (err != nil) != (code == 503) {
 			t.Errorf("status %d: %v", code, err)
