@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.0](https://github.com/jfroy/kabbie/compare/v1.4.0...v1.5.0) (2026-12-30)
+
+
+### Features
+
+* detect school closures and report upcoming maintenance ([#35](https://github.com/jfroy/kabbie/issues/35)) ([aa361b5](https://github.com/jfroy/kabbie/commit/aa361b51db7e83914ffb3049df5d24c7976c10e5))
+
 ## [1.4.0](https://github.com/jfroy/kabbie/compare/v1.3.0...v1.4.0) (2026-12-30)
 
 
