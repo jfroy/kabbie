@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.0](https://github.com/jfroy/kabbie/compare/v1.3.0...v1.4.0) (2026-12-30)
+
+
+### Features
+
+* schedule ZFS scrubs around holidays and school breaks ([#33](https://github.com/jfroy/kabbie/issues/33)) ([4857d40](https://github.com/jfroy/kabbie/commit/4857d4059a17e2523d442de399a165100294a406))
+
 ## [1.3.0](https://github.com/jfroy/kabbie/compare/v1.2.0...v1.3.0) (2026-12-28)
 
 
