@@ -28,7 +28,17 @@ func collect(devices []string, instance string, read func(string) ([]byte, error
 	return collectWithSchedule(devices, instance, read, nil)
 }
 
-type Schedule func(*bytes.Buffer, string)
+// ExtendedAge returns the last completed extended attempt age in powered-on
+// seconds, or -1 when the log is unavailable.
+func ExtendedAge(data []byte) int {
+	h, err := parse(data)
+	if err != nil {
+		return -1
+	}
+	return h.extended.ageSeconds
+}
+
+type Schedule func(*bytes.Buffer, string, int)
 
 func collectWithSchedule(devices []string, instance string, read func(string) ([]byte, error), schedule Schedule) (*bytes.Buffer, error) {
 	var buf bytes.Buffer
@@ -77,7 +87,7 @@ func collectWithSchedule(devices []string, instance string, read func(string) ([
 		}
 		h.writeMetrics(&buf, instance)
 		if schedule != nil {
-			schedule(&buf, d.Serial)
+			schedule(&buf, d.Serial, h.extended.ageSeconds)
 		}
 	}
 

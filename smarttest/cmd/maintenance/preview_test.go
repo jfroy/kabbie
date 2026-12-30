@@ -55,16 +55,16 @@ func TestSchedulePreview(t *testing.T) {
 func TestSMARTPreview(t *testing.T) {
 	now := time.Date(2027, 1, 2, 4, 0, 0, 0, time.UTC)
 	for _, serial := range []string{"one", "three", "first"} {
-		short, long := nextSMART(now, serial)
-		if short.Day() != 9 || short.Hour() != 4 || long.Weekday() != longDay(serial) || !longHour(long) || long.Month() != 1 {
+		short, long := nextSMART(now, serial, -1)
+		if short.Day() != 9 || short.Hour() != 4 || slotAt(long) != longSlot(serial) || long.Month() > 3 {
 			t.Fatal(short, long)
 		}
-		_, following := nextSMART(long, serial)
-		if following.Month() != 4 {
+		_, following := nextSMART(long, serial, 0)
+		if following.Month() != long.Month()+3 {
 			t.Fatal(following)
 		}
 		var buf bytes.Buffer
-		scheduleLog{}.smart(now, "node")(&buf, serial)
+		scheduleLog{}.smart(now, "node")(&buf, serial, -1)
 		if strings.Count(buf.String(), "smart_selftest_next_timestamp_seconds{") != 2 {
 			t.Fatal(buf.String())
 		}

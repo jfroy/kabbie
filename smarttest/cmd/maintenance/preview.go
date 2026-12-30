@@ -12,13 +12,14 @@ import (
 )
 
 // Use the same UTC slots and stable serial assignment as the dispatcher.
-func nextSMART(now time.Time, serial string) (short, extended time.Time) {
+func nextSMART(now time.Time, serial string, age int) (short, extended time.Time) {
 	day := now.UTC().Truncate(24 * time.Hour)
+	slot := longSlot(serial)
 	for short.IsZero() || extended.IsZero() {
 		if at := day.Add(4 * time.Hour); short.IsZero() && at.After(now) && due("smart", at) == "short" {
 			short = at
 		}
-		if extended.IsZero() && day.After(now) && day.Weekday() == longDay(serial) && longHour(day) {
+		if extended.IsZero() && day.After(now) && extendedDue(day, slot, age+int(day.Sub(now).Seconds()), age >= 0) {
 			extended = day
 		}
 		day = day.AddDate(0, 0, 1)
@@ -36,8 +37,8 @@ func (l scheduleLog) changed(key, msg string) {
 }
 
 func (l scheduleLog) smart(now time.Time, instance string) history.Schedule {
-	return func(buf *bytes.Buffer, serial string) {
-		short, long := nextSMART(now, serial)
+	return func(buf *bytes.Buffer, serial string, age int) {
+		short, long := nextSMART(now, serial, age)
 		l.changed("SMART "+serial, fmt.Sprintf("next short %s, next extended %s", short.Format(time.RFC3339), long.Format(time.RFC3339)))
 		for _, slot := range []struct {
 			kind string
